@@ -1,81 +1,149 @@
-# Claude Code With Codex 扩展插件
+# CodeX Agent Protocol - Claude Code Plugin
 
-## 🚀 快速安装
+A sophisticated multi-agent orchestration plugin for Claude Code, implementing the **CodeX Agent Protocol** with depth-based delegation and mandatory review chains.
 
-### 第一步：安装本插件
+## Quick Start
+
+### Step 1: Install Plugin
 
 ```bash
-# 添加 Blyrin 插件市场源
+# Add plugin marketplace source
 /plugin marketplace add https://github.com/Blyrin/cc-with-codex
 
-# 下载并安装 c2 插件
+# Install c2 plugin
 /plugin install c2@cc-with-codex
 ```
 
-### 第二步：配置 Codex MCP (重要)
+### Step 2: Configure Codex MCP (Required)
 
-为了让 Claude Code 能够与 Codex 协作，你需要安装 Codex MCP <https://github.com/GuDaStudio/codexmcp>。
+Install Codex MCP for Claude Code and Codex collaboration: <https://github.com/GuDaStudio/codexmcp>
 
-**前置要求**：请确保已安装 `uv` 工具。
+**Prerequisites**: Install `uv` tool first.
 - Windows: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 - Mac/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`
 
-**安装命令**：
+**Installation**:
 
 ```bash
-# 1. 移除旧版 codex (如果有)
+# Remove old codex if exists
 claude mcp remove codex
 
-# 2. 安装 Codex MCP
+# Install Codex MCP
 claude mcp add codex -s user --transport stdio -- uvx --from git+https://github.com/GuDaStudio/codexmcp.git codexmcp
 ```
 
-### 第三步：设置系统提示词
+### Step 3: Set System Prompt
 
-请将本仓库中 `CLAUDE.example.md` 文件的所有内容复制到你的 `~/.claude/CLAUDE.md` 文件中。
+Copy the contents of `CLAUDE.example.md` to your `~/.claude/CLAUDE.md` file.
 
-## 💡 使用指南
+## Core Architecture
 
-### 插件更新
+### Depth System
 
-保持插件为最新版本：
+| Depth | Strategy | Description |
+|-------|----------|-------------|
+| 0 | **Orchestrate** | Main agent - delegate and coordinate |
+| 1 | **Balance** | Simple→execute; Complex→plan→implement→review |
+| 2 | **Execute** | Self-complete, only analyse subagent allowed |
+| 3 | **Terminal** | Must complete alone, NO subagents |
+
+### Role System
+
+| Role | Permission | Purpose |
+|------|------------|---------|
+| `general` | workspace-write | Code/refactor/debug |
+| `review` | read-only | Code review, quality gate |
+| `analyse` | read-only | Deep analysis, technical design |
+| `plan` | read-only | Task planning |
+
+## Agents
+
+### `c2:general`
+Workspace-write agent for code implementation, refactoring, and debugging.
+- **Model**: Sonnet
+- **Tools**: Read, Glob, Grep, Bash, Write, Edit, WebSearch, WebFetch, AskUserQuestion, codex
+
+### `c2:review`
+Read-only code review agent for quality assurance and security checks.
+- **Model**: Haiku
+- **Tools**: Read, Glob, Grep, codex
+- **Severity Levels**: P0 (Critical), P1 (Important), P2 (Suggestion)
+
+### `c2:analyse`
+Read-only deep analysis agent for technical investigation and requirement clarification.
+- **Model**: Haiku
+- **Tools**: Read, Glob, Grep, Bash, WebSearch, WebFetch, codex
+
+### `c2:plan`
+Read-only planning agent for task decomposition and execution strategy.
+- **Model**: Haiku
+- **Tools**: Read, Glob, Grep, Bash, WebSearch, WebFetch, codex
+
+## Commands
+
+### `/c2:implement`
+Executes the full CodeX workflow:
+```
+analyse → plan → general → review (loop until pass)
+```
+
+### `/c2:review`
+Triggers mandatory code review. Every code change MUST be reviewed (max 5 rounds).
+
+### `/c2:clarify`
+Clarifies vague user requests through targeted questions and analysis.
+
+## Main Agent Workflow
+
+```
+Human Request
+  ├─ Info query → direct answer (简体中文)
+  └─ Code task →
+      1. [analyse] → clarify requirements
+      2. [plan] → execution plan
+      3. Loop per step:
+         general → (code changed?) → review
+           ↑______(fail)_______________|
+      4. Final review → return to human
+```
+
+## Language Requirements
+
+- **Depth 0 (Main Agent)**: Respond in **Simplified Chinese (简体中文)**
+- **Depth ≥1 (Subagents)**: Respond in **English**
+- **Subagent Prompts**: Write in **English**
+
+## Subagent Prompt Template
+
+```
+[DEPTH] {depth+1}/{max}
+[ROLE] {general|review|analyse|plan}
+[OVERVIEW] {one-line context}
+
+## Task
+**Goal**: {specific, verifiable}
+**Requirements**: {constraints, standards}
+**Output**: {Report|Diff|Code|Plan}
+**Context**: {files, spec paths}
+{Optional: report_path / plan_dir / SESSION_ID}
+```
+
+## Plugin Update
+
+Keep the plugin up to date:
 ```bash
 /plugin marketplace update https://github.com/Blyrin/cc-with-codex
 ```
 
-## ✨ 核心特性
+## Documentation Protocol
 
-### 🤖 智能代理系统
+The system follows a documentation-first approach with `/llmdoc` structure:
+- `/llmdoc/index.md`: Main index
+- `/llmdoc/overview/*.md`: High-level project context
+- `/llmdoc/guides/*.md`: Step-by-step instructions
+- `/llmdoc/architecture/*.md`: System design
+- `/llmdoc/reference/*.md`: Detailed lookup information
 
-- **`worker` (执行者)**: 负责具体的行动计划执行，如代码修改或命令运行。
-- **`recorder` (记录员)**: 专注于生成和维护高质量的项目技术文档。
+## License
 
-### 📝 文档驱动开发
-
-- **`/c2:initDoc`**: 快速初始化项目的核心文档结构。
-- **`/c2:what`**: 智能编程助手，提供清晰的技术指导与建议。
-
-### 🔧 高级工作流
-
-- **`/c2:review`**: 专门的代码审查代理，用于在提交前进行安全和质量检查。
-
-## 📖 推荐工作流程
-
-### 1. 项目初始化
-首次接入时，建立完整的文档体系：
-```bash
-/c2:initDoc
-```
-
-### 2. 日常开发
-获取编程思路或进行架构分析：
-```bash
-# 获取实现思路
-/c2:what "如何实现用户登录功能"
-
-# 深度代码架构分析
-"分析当前鉴权逻辑，寻找最佳扩展点"
-
-# 代码审查
-/c2:review
-```
+MIT
