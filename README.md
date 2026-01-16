@@ -2,25 +2,25 @@
 
 A multi-agent orchestration plugin for Claude Code implementing the **CodeX Agent Protocol**.
 
-## Core Philosophy
+## Core Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  Claude Agent = Planner (规划器)                        │
-│  - Orchestrates workflow                                │
-│  - Spawns Claude subagents                              │
-│  - Makes decisions                                      │
+│  High-Level Agents (general, plan, review, analyse)     │
+│  - Orchestrate and plan                                 │
+│  - Spawn subagents                                      │
+│  - NO direct Codex access                               │
 │                                                         │
-│  Codex = Executor (执行者)                              │
-│  - Called as a TOOL by Claude agents                    │
-│  - Performs actual code operations                      │
+│  codexcall Agent (Codex Interface Layer)                │
+│  - The ONLY agent that can call Codex                   │
+│  - Validates Codex output, multi-turn correction        │
 │  - CANNOT spawn subagents                               │
+│                                                         │
+│  Codex (Executor)                                       │
+│  - Called only by codexcall                             │
+│  - Performs actual code operations                      │
 └─────────────────────────────────────────────────────────┘
 ```
-
-**Key Distinction:**
-- **Claude Agent** → can spawn subagents, does planning and coordination
-- **Codex Tool** → executes code tasks, returns results, NO subagents
 
 ## Quick Start
 
@@ -56,93 +56,96 @@ claude mcp add codex -s user --transport stdio -- uvx --from git+https://github.
 
 Copy the contents of `CLAUDE.example.md` to your `~/.claude/CLAUDE.md` file.
 
-## Architecture
+## AGENTS.md Documentation System
 
-### Execution Pattern
+Replaces `/llmdoc` with distributed `AGENTS.md` files.
 
-Every Claude agent follows this pattern:
+- Each directory MAY have an `AGENTS.md` file
+- Contains project description and conventions
+- Agents read AGENTS.md before any work
+- Pass documentation to subagents in prompts
 
+### Example AGENTS.md
+
+```markdown
+# Project: MyApp
+
+## Description
+A web application for user management.
+
+## Conventions
+- Use TypeScript strict mode
+- All API endpoints in /src/api
+- Tests in __tests__ directories
 ```
-Claude Agent receives task
-    ↓
-1. Call Codex TOOL to EXECUTE the work
-    ↓
-2. Spawn Claude subagent to VERIFY (if needed)
-    ↓
-3. Loop until quality gate passes
-    ↓
-4. Return result to parent
-```
 
-### Depth System
+## Agent System
 
-| Depth | Strategy | Codex Usage | Can Spawn |
-|-------|----------|-------------|-----------|
-| 0 | **Orchestrate** | Via subagents | All agents |
-| 1 | **Balance** | workspace-write/read-only | review, analyse |
-| 2 | **Execute** | read-only | analyse only |
-| 3 | **Terminal** | read-only | NONE |
+| Agent | Purpose | Can Spawn | Codex |
+|-------|---------|-----------|-------|
+| **general** | Implement code | codexcall, review, analyse | NO |
+| **plan** | Create execution plan | codexcall, analyse | NO |
+| **review** | Verify code quality | codexcall only | NO |
+| **analyse** | Investigate codebase | codexcall only | NO |
+| **codexcall** | Execute via Codex | NONE | YES |
 
-### Role System
-
-| Role | Codex Sandbox | Purpose | Can Spawn |
-|------|---------------|---------|-----------|
-| `general` | workspace-write | Code/refactor/debug | review, analyse |
-| `review` | read-only | Quality gate | analyse |
-| `analyse` | read-only | Technical investigation | analyse |
-| `plan` | read-only | Task planning | analyse |
-
-## Agents
+### `c2:codexcall`
+The ONLY agent that can call Codex directly.
+- **Model**: Opus
+- **Pattern**: Receives structured prompt → Calls Codex → Validates → Multi-turn correction → Returns
 
 ### `c2:general`
-Calls Codex (workspace-write) to implement code, then spawns review subagent.
-- **Model**: Sonnet
-- **Pattern**: Codex writes code → spawn review → fix if FAIL → loop
+Spawns codexcall for implementation, then spawns review for verification.
+- **Model**: Opus
+- **Pattern**: codexcall writes code → spawn review → fix if FAIL → loop
+
+### `c2:plan`
+Spawns codexcall and analyse for codebase analysis and planning.
+- **Model**: Opus
+- **Can spawn**: codexcall, analyse
 
 ### `c2:review`
-Calls Codex (read-only) to verify code, returns PASS/FAIL verdict.
-- **Model**: Haiku
+Creates review plan, then spawns codexcall to execute verification.
+- **Model**: Opus
+- **Can spawn**: codexcall only
 - **Severity**: P0 (Critical), P1 (Important), P2 (Suggestion)
 
 ### `c2:analyse`
-Calls Codex (read-only) to investigate codebase and clarify requirements.
-- **Model**: Haiku
-- **Use instead of**: Explore Agent, Plan Agent (for investigation)
-
-### `c2:plan`
-Calls Codex (read-only) to analyse codebase and create execution plans.
-- **Model**: Haiku
+Spawns codexcall to investigate codebase and clarify requirements.
+- **Model**: Opus
+- **Can spawn**: codexcall only
 
 ## Commands
 
 ### `/c2:implement`
 Full workflow orchestration:
 ```
-1. Spawn analyse → Codex investigates
-2. Spawn plan → Codex analyses for planning
-3. Spawn general → Codex implements
-   └─ general spawns review → Codex verifies
+1. Read AGENTS.md
+2. Spawn analyse → codexcall investigates
+3. Spawn plan → codexcall analyses
+4. Spawn general → codexcall implements
+   └─ general spawns review → codexcall verifies
    └─ Loop until PASS
-4. Return to user
+5. Return to user
 ```
 
 ### `/c2:review`
 Mandatory code review (max 5 rounds per fix cycle).
 
 ### `/c2:clarify`
-Clarifies vague requests via analyse agent (Codex investigates).
+Clarifies vague requests via analyse → codexcall investigation.
 
-## Main Agent Workflow
+## Workflow
 
 ```
 Human Request
   ├─ Info query → direct answer (简体中文)
   └─ Code task →
-      1. Spawn [analyse] → Codex investigates
-      2. Spawn [plan] → Codex analyses
-      3. Spawn [general] → Codex implements
-         └─ [general] spawns [review] → Codex verifies
-         └─ If FAIL: Codex fixes → re-review
+      1. Spawn [analyse] → codexcall investigates
+      2. Spawn [plan] → codexcall analyses
+      3. Spawn [general] → codexcall implements
+         └─ [general] spawns [review] → codexcall verifies
+         └─ If FAIL: codexcall fixes → re-review
       4. Return to human (简体中文)
 ```
 
@@ -152,43 +155,53 @@ Human Request
 - **Depth ≥1 (Subagents)**: Respond in **English**
 - **Subagent Prompts**: Write in **English**
 
-## Subagent Prompt Template
+## codexcall Prompt Format
 
 ```
 [DEPTH] {depth+1}/{max}
-[ROLE] {general|review|analyse|plan}
-[OVERVIEW] {one-line context}
+[ROLE] codexcall
+[OVERVIEW] {brief description}
 
-## Task
-**Goal**: {specific, verifiable}
-**Requirements**: {constraints}
-**Output**: {Report|Code|Plan}
-**Context**: {files}
+## CodexCall Request
 
-## Execution Pattern
-1. Call Codex with sandbox={mode}
-2. {Role-specific follow-up}
-3. Return structured result
+### Task Summary
+{One-line description}
 
-{Optional: SESSION_ID}
+### Codex Permission
+{read-only | workspace-write}
+
+### Session ID
+{SESSION_ID or "NEW"}
+
+### Detailed Task
+{Complete instructions}
+
+### Acceptance Criteria
+- {Criterion 1}
+- {Criterion 2}
+
+## AGENTS.md Context
+{Project conventions}
 ```
 
 ## Mandatory Review Chain
 
-**Every code change by Codex → MUST trigger review subagent**
+**Every code change → MUST trigger review**
 
 ```
 general agent
     ↓
-Codex (workspace-write) → code changed
+Spawn codexcall (workspace-write) → code changed
     ↓
 Spawn review subagent
     ↓
-review calls Codex (read-only)
+review spawns codexcall (read-only) → verify
     ↓ PASS
 Return success
     ↓ FAIL
-general calls Codex to fix → re-spawn review
+general spawns codexcall to fix (same SESSION_ID)
+    ↓
+Re-spawn review
     ↓
 ... (max 5 rounds)
 ```

@@ -1,45 +1,47 @@
 ---
-description: "Clarifies vague user requests through analyse agent (which calls Codex to investigate)."
+description: "Clarifies vague user requests through analyse agent (which spawns codexcall to investigate)."
 argument-hint: "[optional: user's vague request]"
 ---
 
 # /c2:clarify
 
-This command helps clarify vague or ambiguous user requests by leveraging the `analyse` agent (which uses Codex to investigate).
+This command helps clarify vague or ambiguous user requests.
 
-**Core Pattern: Claude = Planner, Codex = Executor**
+## Architecture
+
+```
+Main Agent (you)
+    ↓ spawn
+analyse subagent (Claude)
+    ↓ spawns
+codexcall (Codex interface)
+    ↓ calls
+Codex (investigates codebase)
+    ↓ returns findings
+codexcall validates → returns to analyse
+    ↓
+analyse synthesizes → returns to you
+    ↓
+You ask user clarifying questions
+```
 
 ## When to Use
 
 - **Use when:** User's request is too vague to act upon
 - **Goal:** Transform vague requests into concrete, actionable tasks
 
-## Architecture Reminder
-
-```
-Main Agent (you)
-    ↓ spawn
-analyse subagent (Claude)
-    ↓ calls
-Codex TOOL (investigates codebase)
-    ↓ returns findings
-analyse synthesizes → returns to you
-    ↓
-You ask user clarifying questions
-```
-
 ## Workflow
 
-1. **Step 1: Gather Context**
-   - Read `/llmdoc/index.md` and relevant documentation
+1. **Step 1: Read AGENTS.md**
+   - Read `AGENTS.md` in project root
    - Understand project structure and capabilities
 
 2. **Step 2: Spawn Analyse Agent**
-   - Analyse agent will call Codex (read-only) to investigate
-   - Codex investigates what aspects of codebase relate to request
+   - Analyse will spawn codexcall (read-only) to investigate
+   - codexcall calls Codex to examine codebase
 
 3. **Step 3: Formulate Clarifying Questions**
-   - Based on Codex findings (via analyse agent), create option-based questions
+   - Based on analyse findings, create option-based questions
    - Questions should guide user toward specific outcomes
 
 4. **Step 4: Ask User**
@@ -60,17 +62,13 @@ You ask user clarifying questions
 ## Task
 **Goal**: Identify what aspects of the codebase relate to this request
 **Requirements**:
-- Call Codex (read-only) to investigate codebase
+- Spawn codexcall (read-only) to investigate codebase
 - Identify 3-5 possible interpretations of the request
 - Suggest clarifying questions
 **Output**: Analysis report with recommended questions
-**Context**: /llmdoc/index.md, project documentation
 
-## Execution Pattern
-1. Read /llmdoc for project context
-2. Call Codex with sandbox=read-only to investigate
-3. Based on Codex findings, identify interpretations
-4. Return analysis with suggested questions
+## AGENTS.md Context
+{Paste relevant project conventions}
 ```
 
 ## Output
